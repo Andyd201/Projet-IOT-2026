@@ -1,14 +1,13 @@
 # Documentation: https://alivecode.ca/docs/aliot
 from aliot.aliot_obj import AliotObj
 import time
-from utils import (
-    avancer as avancer_voiture,
-    arret as arreter_voiture,
-    reculer as reculer_voiture,
-    tourner_droite as tourner_voiture_droite,
-    tourner_gauche as tourner_voiture_gauche,
-    get_distances
-)
+try:
+    from .hardware import leds, motors, sensors
+except ImportError:
+    from hardware import leds, motors, sensors
+
+
+get_distances = sensors.get_distances
 
 # Création de l'objet à partir du fichier de configuration
 SmartCar = AliotObj("SmartCar")
@@ -17,7 +16,9 @@ CRITICAL_DISTANCE = 0  # Distance de sécurité en cm
 
 # --- ACTIONS REÇUES DU CLOUD ---
 def avancer(data):
-    avancer_voiture()
+    motors.forward()
+    leds.set_left(True)
+    leds.set_right(True)
     SmartCar.update_doc({
         "/doc/avancer": True,
         "/doc/reculer": False,
@@ -28,7 +29,8 @@ def avancer(data):
     })
 
 def reculer(data):
-    reculer_voiture()
+    motors.backward()
+    leds.all_off()
     SmartCar.update_doc({
         "/doc/avancer": False,
         "/doc/reculer": True,
@@ -39,7 +41,9 @@ def reculer(data):
     })
 
 def droite(data):
-    tourner_voiture_droite()
+    motors.turn_right()
+    leds.set_left(True)
+    leds.set_right(False)
     SmartCar.update_doc({
         "/doc/avancer": False,
         "/doc/reculer": False,
@@ -50,7 +54,9 @@ def droite(data):
     })
 
 def gauche(data):
-    tourner_voiture_gauche()
+    motors.turn_left()
+    leds.set_left(False)
+    leds.set_right(True)
     SmartCar.update_doc({
         "/doc/avancer": False,
         "/doc/reculer": False,
@@ -61,13 +67,40 @@ def gauche(data):
     })
 
 def arret(data):
-    arreter_voiture()
+    motors.stop()
+    leds.all_off()
     SmartCar.update_doc({
         "/doc/avancer": False,
         "/doc/reculer": False,
         "/doc/droite": False,
         "/doc/gauche": False,
         "/doc/led_droite": False,
+        "/doc/led_gauche": False
+    })
+
+def reculer_droite(data):
+    motors.backward_turn_right()
+    leds.set_left(True)
+    leds.set_right(False)
+    SmartCar.update_doc({
+        "/doc/avancer": False,
+        "/doc/reculer": True,
+        "/doc/droite": False,
+        "/doc/gauche": True,
+        "/doc/led_droite": False,
+        "/doc/led_gauche": True
+    })
+
+def reculer_gauche(data):
+    motors.backward_turn_left()
+    leds.set_left(False)
+    leds.set_right(True)
+    SmartCar.update_doc({
+        "/doc/avancer": False,
+        "/doc/reculer": True,
+        "/doc/droite": True,
+        "/doc/gauche": False,
+        "/doc/led_droite": True,
         "/doc/led_gauche": False
     })
 
@@ -95,7 +128,8 @@ def start():
             # 2. Sécurité anti-collision automatique à l'avant
             if avant < CRITICAL_DISTANCE and avant > 0:
                 print(" Obstacle détecté à l'avant ! Arrêt d'urgence.")
-                arreter_voiture()
+                motors.stop()
+                leds.all_off()
                 SmartCar.update_doc({
                     "/doc/avancer": False,
                     "/doc/reculer": False,
@@ -115,7 +149,7 @@ def start():
             time.sleep(0.5)
             
         except KeyboardInterrupt:
-            arreter_voiture()
+            motors.stop()
             break
         except Exception as e:
             print(f"Erreur dans la boucle principale : {e}")
@@ -129,9 +163,8 @@ SmartCar.on_action_recv(action_id="reculer", callback=reculer)
 SmartCar.on_action_recv(action_id="droite", callback=droite)
 SmartCar.on_action_recv(action_id="gauche", callback=gauche)
 SmartCar.on_action_recv(action_id="arret", callback=arret)
-# callbacks pas utilisés??
-# SmartCar.on_action_recv(action_id="allumer_led", callback=allumer_led)
-# SmartCar.on_action_recv(action_id="eteindre_led", callback=eteindre_led)
+SmartCar.on_action_recv(action_id="reculer_droite", callback=reculer_droite)
+SmartCar.on_action_recv(action_id="reculer_gauche", callback=reculer_gauche)
 
 # Connexion de l'objet au serveur ALIVEcode
 SmartCar.run()
