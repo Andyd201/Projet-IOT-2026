@@ -13,11 +13,21 @@ from utils import (
 # Création de l'objet à partir du fichier de configuration
 SmartCar = AliotObj("SmartCar")
 
-CRITICAL_DISTANCE = 0  # Distance de sécurité en cm
+CRITICAL_DISTANCE = 15  # Distance de sécurité en cm
+
+avant_bloque = False
+arriere_bloque = False
+mouvement_actuel = "arret"
 
 # --- ACTIONS REÇUES DU CLOUD ---
 def avancer(data):
+    global mouvement_actuel
+    if avant_bloque:
+        print("Avance bloquée : obstacle critique à l'avant.")
+        return
+
     avancer_voiture()
+    mouvement_actuel = "avancer"
     SmartCar.update_doc({
         "/doc/avancer": True,
         "/doc/reculer": False,
@@ -28,7 +38,13 @@ def avancer(data):
     })
 
 def reculer(data):
+    global mouvement_actuel
+    if arriere_bloque:
+        print("Recul bloqué : obstacle critique à l'arrière.")
+        return
+
     reculer_voiture()
+    mouvement_actuel = "reculer"
     SmartCar.update_doc({
         "/doc/avancer": False,
         "/doc/reculer": True,
@@ -61,7 +77,9 @@ def gauche(data):
     })
 
 def arret(data):
+    global mouvement_actuel
     arreter_voiture()
+    mouvement_actuel = "arret"
     SmartCar.update_doc({
         "/doc/avancer": False,
         "/doc/reculer": False,
@@ -73,6 +91,7 @@ def arret(data):
 
 # --- BOUCLE PRINCIPALE (CAPTEURS & CLOUD) ---
 def start():
+    global avant_bloque, arriere_bloque, mouvement_actuel
     derniere_avant = 0
     derniere_arriere = 0
 
@@ -89,13 +108,18 @@ def start():
 
             arriere = arriere_brut if arriere_brut > 0 else derniere_arriere
             if arriere_brut > 0: derniere_arriere = arriere_brut
+
+            # Mise à jour de l'état de blocage à partir des mesures actuelles
+            avant_bloque = (0 < avant < CRITICAL_DISTANCE)
+            arriere_bloque = (0 < arriere < CRITICAL_DISTANCE)
             
             texte_lcd = f"Av:{avant:.0f}cm | Ar:{arriere:.0f}cm"
 
-            # 2. Sécurité anti-collision automatique à l'avant
-            if avant < CRITICAL_DISTANCE and avant > 0:
+            # 2. Sécurité anti-collision automatique à l'avant (recul autorisé)
+            if avant_bloque and mouvement_actuel in ("avancer",):
                 print(" Obstacle détecté à l'avant ! Arrêt d'urgence.")
                 arreter_voiture()
+                mouvement_actuel = "arret"
                 SmartCar.update_doc({
                     "/doc/avancer": False,
                     "/doc/reculer": False,
@@ -105,7 +129,19 @@ def start():
                     "/doc/led_gauche": False
                 })
 
-            # 3. Envoi des mesures au Cloud Aliot
+            # 3. Sécurité anti-collision automatique à l'arrière (avance autorisée)
+            if arriere_bloque and mouvement_actuel == "reculer":
+                print("Obstacle critique à l'arrière : arrêt du recul (avance autorisée).")
+                arreter_voiture()
+                mouvement_actuel = "arret"
+                SmartCar.update_doc({
+                    "/doc/avancer": False,
+                    "/doc/reculer": False,
+                    "/doc/droite": False,
+                    "/doc/gauche": False
+                })
+
+            # 4. Envoi des mesures au Cloud Aliot
             SmartCar.update_doc({
                 "/doc/distance_avant": avant,
                 "/doc/distance_arriere": arriere,
@@ -116,6 +152,7 @@ def start():
             
         except KeyboardInterrupt:
             arreter_voiture()
+            mouvement_actuel = "arret"
             break
         except Exception as e:
             print(f"Erreur dans la boucle principale : {e}")
@@ -129,8 +166,6 @@ SmartCar.on_action_recv(action_id="reculer", callback=reculer)
 SmartCar.on_action_recv(action_id="droite", callback=droite)
 SmartCar.on_action_recv(action_id="gauche", callback=gauche)
 SmartCar.on_action_recv(action_id="arret", callback=arret)
-SmartCar.on_action_recv(action_id="allumer_led", callback=allumer_led)
-SmartCar.on_action_recv(action_id="eteindre_led", callback=eteindre_led)
 
 # Connexion de l'objet au serveur ALIVEcode
 SmartCar.run()
