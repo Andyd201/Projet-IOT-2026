@@ -5,6 +5,16 @@ try:
     from .hardware import leds, motors, sensors
 except ImportError:
     from hardware import leds, motors, sensors
+from utils import (
+    forward as avancer_voiture,
+    reculer as reculer_voiture,
+    stop as arreter_voiture,
+    turn_right as tourner_voiture_droite,
+    turn_left as tourner_voiture_gauche,
+    backward_turn_right as tourner_voiture_droite_reculer,
+    backward_turn_left as tourner_voiture_gauche_reculer,
+    get_distances
+)
 
 
 get_distances = sensors.get_distances
@@ -12,11 +22,23 @@ get_distances = sensors.get_distances
 # Création de l'objet à partir du fichier de configuration
 SmartCar = AliotObj("SmartCar")
 
-CRITICAL_DISTANCE = 0  # Distance de sécurité en cm
+CRITICAL_DISTANCE = 15  # Distance de sécurité en cm
+
+avant_bloque = False
+arriere_bloque = False
+mouvement_actuel = "arret"
 
 # --- ACTIONS REÇUES DU CLOUD ---
 def avancer(data):
+    global mouvement_actuel
+    if avant_bloque:
+        print("Obstacle devant")
+        arret(data)
+        return
     motors.forward()
+
+    #avancer_voiture()
+    mouvement_actuel = "avancer"
     leds.set_left(True)
     leds.set_right(True)
     SmartCar.update_doc({
@@ -29,8 +51,18 @@ def avancer(data):
     })
 
 def reculer(data):
+    global mouvement_actuel
+    if arriere_bloque:
+        print("Obstacle derrier")
+        arret(data)
+        return
+
     motors.backward()
+
+    
     leds.all_off()
+   #reculer_voiture()
+    mouvement_actuel = "reculer"
     SmartCar.update_doc({
         "/doc/avancer": False,
         "/doc/reculer": True,
@@ -41,9 +73,15 @@ def reculer(data):
     })
 
 def droite(data):
+    global mouvement_actuel
+    if avant_bloque:
+        print("Obstacle devant")
+        arret(data)
+        return
     motors.turn_right()
     leds.set_left(True)
     leds.set_right(False)
+    mouvement_actuel = "droite"
     SmartCar.update_doc({
         "/doc/avancer": False,
         "/doc/reculer": False,
@@ -54,9 +92,15 @@ def droite(data):
     })
 
 def gauche(data):
+    global mouvement_actuel
+    if avant_bloque:
+        print("Obstacle devant")
+        arret(data)
+        return
     motors.turn_left()
     leds.set_left(False)
     leds.set_right(True)
+    mouvement_actuel = "gauche"
     SmartCar.update_doc({
         "/doc/avancer": False,
         "/doc/reculer": False,
@@ -67,8 +111,10 @@ def gauche(data):
     })
 
 def arret(data):
+    global mouvement_actuel
     motors.stop()
     leds.all_off()
+    mouvement_actuel = "arret"
     SmartCar.update_doc({
         "/doc/avancer": False,
         "/doc/reculer": False,
@@ -79,9 +125,15 @@ def arret(data):
     })
 
 def reculer_droite(data):
+    global mouvement_actuel
+    if arriere_bloque:
+        print("Obstacle derrier")
+        arret(data)
+        return
     motors.backward_turn_right()
     leds.set_left(True)
     leds.set_right(False)
+    mouvement_actuel = "reculer_a_droite"
     SmartCar.update_doc({
         "/doc/avancer": False,
         "/doc/reculer": True,
@@ -92,9 +144,15 @@ def reculer_droite(data):
     })
 
 def reculer_gauche(data):
+    global mouvement_actuel
+    if arriere_bloque:
+        print("Obstacle derrier")
+        arret(data)
+        return
     motors.backward_turn_left()
     leds.set_left(False)
     leds.set_right(True)
+    mouvement_actuel = "reculer_a_gauche"
     SmartCar.update_doc({
         "/doc/avancer": False,
         "/doc/reculer": True,
@@ -106,6 +164,7 @@ def reculer_gauche(data):
 
 # --- BOUCLE PRINCIPALE (CAPTEURS & CLOUD) ---
 def start():
+    global avant_bloque,arriere_bloque,mouvement_actuel
     derniere_avant = 0
     derniere_arriere = 0
 
@@ -122,14 +181,18 @@ def start():
 
             arriere = arriere_brut if arriere_brut > 0 else derniere_arriere
             if arriere_brut > 0: derniere_arriere = arriere_brut
+
+            avant_bloque = (0 < avant < CRITICAL_DISTANCE)
+            arriere_bloque = (0 < arriere < CRITICAL_DISTANCE)
+            
             
             texte_lcd = f"Av:{avant:.0f}cm | Ar:{arriere:.0f}cm"
 
             # 2. Sécurité anti-collision automatique à l'avant
-            if avant < CRITICAL_DISTANCE and avant > 0:
+            if avant_bloque and mouvement_actuel in ("avancer","droite","gauche"):
                 print(" Obstacle détecté à l'avant ! Arrêt d'urgence.")
-                motors.stop()
-                leds.all_off()
+                arreter_voiture()
+                mouvement_actuel = "arret"
                 SmartCar.update_doc({
                     "/doc/avancer": False,
                     "/doc/reculer": False,
@@ -137,6 +200,17 @@ def start():
                     "/doc/gauche": False,
                     "/doc/led_droite": False,
                     "/doc/led_gauche": False
+                })
+            # 3. Sécurité anti-collision automatique à l'arrière (avance autorisée)
+            if arriere_bloque and mouvement_actuel in ("reculer","reculer_a_droite","reculer_a_gauche"):
+                print("Obstacle critique à l'arrière : arrêt du recul (avance autorisée).")
+                arreter_voiture()
+                mouvement_actuel = "arret"
+                SmartCar.update_doc({
+                    "/doc/avancer": False,
+                    "/doc/reculer": False,
+                    "/doc/droite": False,
+                    "/doc/gauche": False
                 })
 
             # 3. Envoi des mesures au Cloud Aliot
@@ -150,6 +224,7 @@ def start():
             
         except KeyboardInterrupt:
             motors.stop()
+            mouvement_actuel = "arret"
             break
         except Exception as e:
             print(f"Erreur dans la boucle principale : {e}")
