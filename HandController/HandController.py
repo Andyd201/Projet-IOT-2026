@@ -53,6 +53,10 @@ def recognize_command(hands):
         return "gauche"
     if left == index_only and right == index_only:
         return "reculer"
+    if left == index_only and right == closed_hand:
+        return "reculer_droite"
+    if left == closed_hand and right == index_only:
+        return "reculer_gauche"
 
     return None
 
