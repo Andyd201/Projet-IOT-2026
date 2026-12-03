@@ -1,51 +1,53 @@
+import threading
+
+
 class Motors:
     """Contrôle les moteurs gauche et droit de la SmartCar."""
 
     def __init__(self, serial_link):
         self.serial_link = serial_link
+        self._lock = threading.RLock()
+
+    def _send_commands(self, *commands):
+        with self._lock:
+            for command in commands:
+                self.serial_link.send(command)
 
     def forward(self):
-        self.serial_link.send("G_ON")
-        self.serial_link.send("D_ON")
+        self._send_commands("G_ON", "D_ON")
 
     def backward(self):
-        self.serial_link.send("G_REV")
-        self.serial_link.send("D_REV")
+        self._send_commands("G_REV", "D_REV")
 
     def stop(self):
-        self.serial_link.send("G_OFF")
-        self.serial_link.send("D_OFF")
+        self._send_commands("G_OFF", "D_OFF")
 
     def turn_right(self):
-        self.serial_link.send("G_ON")
-        self.serial_link.send("D_OFF")
+        self._send_commands("G_ON", "D_OFF")
 
     def turn_left(self):
-        self.serial_link.send("G_OFF")
-        self.serial_link.send("D_ON")
+        self._send_commands("G_OFF", "D_ON")
 
     def backward_turn_right(self):
-        self.serial_link.send("G_REV")
-        self.serial_link.send("D_OFF")
+        self._send_commands("G_REV", "D_OFF")
 
     def backward_turn_left(self):
-        self.serial_link.send("G_OFF")
-        self.serial_link.send("D_REV")
+        self._send_commands("G_OFF", "D_REV")
 
     def left_forward(self):
-        self.serial_link.send("G_ON")
+        self._send_commands("G_ON")
 
     def left_backward(self):
-        self.serial_link.send("G_REV")
+        self._send_commands("G_REV")
 
     def left_stop(self):
-        self.serial_link.send("G_OFF")
+        self._send_commands("G_OFF")
 
     def right_forward(self):
-        self.serial_link.send("D_ON")
+        self._send_commands("D_ON")
 
     def right_backward(self):
-        self.serial_link.send("D_REV")
+        self._send_commands("D_REV")
 
     def right_stop(self):
-        self.serial_link.send("D_OFF")
+        self._send_commands("D_OFF")
