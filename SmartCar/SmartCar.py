@@ -347,7 +347,7 @@ SmartCar.on_action_recv(action_id="arret", callback=arret)
 SmartCar.on_action_recv(action_id="reculer_droite", callback=reculer_droite)
 SmartCar.on_action_recv(action_id="reculer_gauche", callback=reculer_gauche)
 # Action envoyée par le projet ALIVEcode : éteint les LEDs (sans update_doc pour éviter une boucle)
-SmartCar.on_action_recv(action_id="eteindre_led", callback=lambda data: leds.all_off())
+# SmartCar.on_action_recv(action_id="eteindre_led", callback=lambda data: leds.all_off())
 
 
 # Connexion de l'objet au serveur ALIVEcode
