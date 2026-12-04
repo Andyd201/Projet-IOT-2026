@@ -1,10 +1,18 @@
 # Documentation: https://alivecode.ca/docs/aliot
-from aliot.aliot_obj import AliotObj
+import os
+from pathlib import Path
+import threading
 import time
+
+from aliot.aliot_obj import AliotObj
+from picamzero import Camera
+
 try:
     from .hardware import leds, motors, sensors
+    from .traffic_sign_ai import TrafficSignDetector, TrafficSignPolicy
 except ImportError:
     from hardware import leds, motors, sensors
+    from traffic_sign_ai import TrafficSignDetector, TrafficSignPolicy
 from utils import (
     forward as avancer_voiture,
     backward as reculer_voiture,
@@ -16,8 +24,16 @@ from utils import (
     get_distances
 )
 
+cam = Camera()
 
 get_distances = sensors.get_distances
+
+BASE_DIR = Path(__file__).resolve().parent
+MODEL_PATH = Path(os.getenv("TRAFFIC_SIGN_MODEL", BASE_DIR / "models" / "traffic_signs.tflite"))
+LABELS_PATH = Path(os.getenv("TRAFFIC_SIGN_LABELS", BASE_DIR / "models" / "traffic_signs.txt"))
+INFERENCE_INTERVAL = 0.25
+TURN_DURATION = 1.0
+STOP_DURATION = 3.0
 
 # Création de l'objet à partir du fichier de configuration
 SmartCar = AliotObj("SmartCar")
@@ -27,208 +43,298 @@ CRITICAL_DISTANCE = 15  # Distance de sécurité en cm
 avant_bloque = False
 arriere_bloque = False
 mouvement_actuel = "arret"
+action_jusqua = 0.0
+commande_generation = 0
+conduite_lock = threading.RLock()
+
+
+def annuler_action_ia():
+    global action_jusqua, commande_generation
+    with conduite_lock:
+        action_jusqua = 0.0
+        commande_generation += 1
 
 # --- ACTIONS REÇUES DU CLOUD ---
-def avancer(data):
+def avancer(data, annuler_ia=True):
     global mouvement_actuel
-    if avant_bloque:
-        print("Obstacle devant")
-        arret(data)
-        return
-    motors.forward()
+    with conduite_lock:
+        if annuler_ia:
+            annuler_action_ia()
+        if avant_bloque:
+            print("Obstacle devant")
+            arret(data, annuler_ia=False)
+            return False
+        motors.forward()
+        mouvement_actuel = "avancer"
+        leds.set_left(True)
+        leds.set_right(True)
+        SmartCar.update_doc({
+            "/doc/avancer": True,
+            "/doc/reculer": False,
+            "/doc/droite": False,
+            "/doc/gauche": False,
+            "/doc/led_droite": False,
+            "/doc/led_gauche": False
+        })
+        return True
 
-    #avancer_voiture()
-    mouvement_actuel = "avancer"
-    leds.set_left(True)
-    leds.set_right(True)
-    SmartCar.update_doc({
-        "/doc/avancer": True,
-        "/doc/reculer": False,
-        "/doc/droite": False,
-        "/doc/gauche": False,
-        "/doc/led_droite": False,
-        "/doc/led_gauche": False
-    })
 
-def reculer(data):
+def reculer(data, annuler_ia=True):
     global mouvement_actuel
-    if arriere_bloque:
-        print("Obstacle derrier")
-        arret(data)
-        return
+    with conduite_lock:
+        if annuler_ia:
+            annuler_action_ia()
+        if arriere_bloque:
+            print("Obstacle derrière")
+            arret(data, annuler_ia=False)
+            return False
+        motors.backward()
+        leds.all_off()
+        mouvement_actuel = "reculer"
+        SmartCar.update_doc({
+            "/doc/avancer": False,
+            "/doc/reculer": True,
+            "/doc/droite": False,
+            "/doc/gauche": False,
+            "/doc/led_droite": False,
+            "/doc/led_gauche": False
+        })
+        return True
 
-    motors.backward()
 
-    
-    leds.all_off()
-   #reculer_voiture()
-    mouvement_actuel = "reculer"
-    SmartCar.update_doc({
-        "/doc/avancer": False,
-        "/doc/reculer": True,
-        "/doc/droite": False,
-        "/doc/gauche": False,
-        "/doc/led_droite": False,
-        "/doc/led_gauche": False
-    })
-
-def droite(data):
+def droite(data, annuler_ia=True):
     global mouvement_actuel
-    if avant_bloque:
-        print("Obstacle devant")
-        arret(data)
-        return
-    motors.turn_right()
-    leds.set_left(True)
-    leds.set_right(False)
-    mouvement_actuel = "droite"
-    SmartCar.update_doc({
-        "/doc/avancer": False,
-        "/doc/reculer": False,
-        "/doc/droite": True,
-        "/doc/gauche": False,
-        "/doc/led_droite": True,
-        "/doc/led_gauche": False
-    })
+    with conduite_lock:
+        if annuler_ia:
+            annuler_action_ia()
+        if avant_bloque:
+            print("Obstacle devant")
+            arret(data, annuler_ia=False)
+            return False
+        motors.turn_right()
+        leds.set_left(True)
+        leds.set_right(False)
+        mouvement_actuel = "droite"
+        SmartCar.update_doc({
+            "/doc/avancer": False,
+            "/doc/reculer": False,
+            "/doc/droite": True,
+            "/doc/gauche": False,
+            "/doc/led_droite": True,
+            "/doc/led_gauche": False
+        })
+        return True
 
-def gauche(data):
-    global mouvement_actuel
-    if avant_bloque:
-        print("Obstacle devant")
-        arret(data)
-        return
-    motors.turn_left()
-    leds.set_left(False)
-    leds.set_right(True)
-    mouvement_actuel = "gauche"
-    SmartCar.update_doc({
-        "/doc/avancer": False,
-        "/doc/reculer": False,
-        "/doc/droite": False,
-        "/doc/gauche": True,
-        "/doc/led_droite": False,
-        "/doc/led_gauche": True
-    })
 
-def arret(data):
+def gauche(data, annuler_ia=True):
     global mouvement_actuel
-    motors.stop()
-    leds.all_off()
-    mouvement_actuel = "arret"
-    SmartCar.update_doc({
-        "/doc/avancer": False,
-        "/doc/reculer": False,
-        "/doc/droite": False,
-        "/doc/gauche": False,
-        "/doc/led_droite": False,
-        "/doc/led_gauche": False
-    })
+    with conduite_lock:
+        if annuler_ia:
+            annuler_action_ia()
+        if avant_bloque:
+            print("Obstacle devant")
+            arret(data, annuler_ia=False)
+            return False
+        motors.turn_left()
+        leds.set_left(False)
+        leds.set_right(True)
+        mouvement_actuel = "gauche"
+        SmartCar.update_doc({
+            "/doc/avancer": False,
+            "/doc/reculer": False,
+            "/doc/droite": False,
+            "/doc/gauche": True,
+            "/doc/led_droite": False,
+            "/doc/led_gauche": True
+        })
+        return True
 
-def reculer_droite(data):
-    global mouvement_actuel
-    if arriere_bloque:
-        print("Obstacle derrier")
-        arret(data)
-        return
-    motors.backward_turn_right()
-    leds.set_left(True)
-    leds.set_right(False)
-    mouvement_actuel = "reculer_a_droite"
-    SmartCar.update_doc({
-        "/doc/avancer": False,
-        "/doc/reculer": True,
-        "/doc/droite": False,
-        "/doc/gauche": True,
-        "/doc/led_droite": False,
-        "/doc/led_gauche": True
-    })
 
-def reculer_gauche(data):
+def arret(data, annuler_ia=True):
+    global mouvement_actuel, action_jusqua
+    with conduite_lock:
+        if annuler_ia:
+            annuler_action_ia()
+        else:
+            action_jusqua = 0.0
+        motors.stop()
+        leds.all_off()
+        mouvement_actuel = "arret"
+        SmartCar.update_doc({
+            "/doc/avancer": False,
+            "/doc/reculer": False,
+            "/doc/droite": False,
+            "/doc/gauche": False,
+            "/doc/led_droite": False,
+            "/doc/led_gauche": False
+        })
+        return True
+
+
+def reculer_droite(data, annuler_ia=True):
     global mouvement_actuel
-    if arriere_bloque:
-        print("Obstacle derrier")
-        arret(data)
-        return
-    motors.backward_turn_left()
-    leds.set_left(False)
-    leds.set_right(True)
-    mouvement_actuel = "reculer_a_gauche"
-    SmartCar.update_doc({
-        "/doc/avancer": False,
-        "/doc/reculer": True,
-        "/doc/droite": True,
-        "/doc/gauche": False,
-        "/doc/led_droite": True,
-        "/doc/led_gauche": False
-    })
+    with conduite_lock:
+        if annuler_ia:
+            annuler_action_ia()
+        if arriere_bloque:
+            print("Obstacle derrière")
+            arret(data, annuler_ia=False)
+            return False
+        motors.backward_turn_right()
+        leds.set_left(True)
+        leds.set_right(False)
+        mouvement_actuel = "reculer_a_droite"
+        SmartCar.update_doc({
+            "/doc/avancer": False,
+            "/doc/reculer": True,
+            "/doc/droite": False,
+            "/doc/gauche": True,
+            "/doc/led_droite": False,
+            "/doc/led_gauche": True
+        })
+        return True
+
+
+def reculer_gauche(data, annuler_ia=True):
+    global mouvement_actuel
+    with conduite_lock:
+        if annuler_ia:
+            annuler_action_ia()
+        if arriere_bloque:
+            print("Obstacle derrière")
+            arret(data, annuler_ia=False)
+            return False
+        motors.backward_turn_left()
+        leds.set_left(False)
+        leds.set_right(True)
+        mouvement_actuel = "reculer_a_gauche"
+        SmartCar.update_doc({
+            "/doc/avancer": False,
+            "/doc/reculer": True,
+            "/doc/droite": True,
+            "/doc/gauche": False,
+            "/doc/led_droite": True,
+            "/doc/led_gauche": False
+        })
+        return True
+
+
+def executer_action_panneau(action, maintenant, generation):
+    global action_jusqua
+    with conduite_lock:
+        if generation != commande_generation:
+            return
+
+        if action == "stop":
+            print("Panneau STOP détecté : arrêt automatique.")
+            reussie = arret(None, annuler_ia=False)
+            duree = STOP_DURATION
+        elif action == "right":
+            print("Panneau virage à droite détecté.")
+            reussie = droite(None, annuler_ia=False)
+            duree = TURN_DURATION
+        elif action == "left":
+            print("Panneau virage à gauche détecté.")
+            reussie = gauche(None, annuler_ia=False)
+            duree = TURN_DURATION
+        elif action == "forward":
+            print("Panneau tout droit détecté.")
+            reussie = avancer(None, annuler_ia=False)
+            duree = 0.0
+        else:
+            return
+
+        action_jusqua = maintenant + duree if reussie and duree else 0.0
+
 
 # --- BOUCLE PRINCIPALE (CAPTEURS & CLOUD) ---
 def start():
-    global avant_bloque,arriere_bloque,mouvement_actuel
+    global avant_bloque, arriere_bloque, mouvement_actuel, action_jusqua
     derniere_avant = 0
     derniere_arriere = 0
+    prochaine_inference = 0.0
+    with conduite_lock:
+        action_jusqua = 0.0
 
-    print("SmartCar connectée au cloud et prête !")
-    
-    while True:
-        try:
-            # 1. Lecture des distances via le port série
-            avant_brut, arriere_brut = get_distances()
-            
-            # Filtre anti-zéro (garde la dernière valeur valide si le capteur renvoie 0)
-            avant = avant_brut if avant_brut > 0 else derniere_avant
-            if avant_brut > 0: derniere_avant = avant_brut
+    try:
+        detector = TrafficSignDetector(MODEL_PATH, LABELS_PATH)
+        politique_panneaux = TrafficSignPolicy()
+    except (OSError, RuntimeError, ValueError) as error:
+        motors.stop()
+        leds.all_off()
+        close = getattr(cam, "close", None)
+        if close is not None:
+            close()
+        raise RuntimeError(f"Impossible de démarrer la reconnaissance des panneaux : {error}") from error
 
-            arriere = arriere_brut if arriere_brut > 0 else derniere_arriere
-            if arriere_brut > 0: derniere_arriere = arriere_brut
+    print("SmartCar connectée au cloud et reconnaissance des panneaux active !")
 
-            avant_bloque = (0 < avant < CRITICAL_DISTANCE)
-            arriere_bloque = (0 < arriere < CRITICAL_DISTANCE)
-            
-            
-            texte_lcd = f"Av:{avant:.0f}cm | Ar:{arriere:.0f}cm"
+    try:
+        while True:
+            try:
+                # 1. Lecture des distances via le port série
+                avant_brut, arriere_brut = get_distances()
 
-            # 2. Sécurité anti-collision automatique à l'avant
-            if avant_bloque and mouvement_actuel in ("avancer","droite","gauche"):
-                print(" Obstacle détecté à l'avant ! Arrêt d'urgence.")
-                arreter_voiture()
-                mouvement_actuel = "arret"
+                # Filtre anti-zéro (garde la dernière valeur valide si le capteur renvoie 0)
+                avant = avant_brut if avant_brut > 0 else derniere_avant
+                if avant_brut > 0:
+                    derniere_avant = avant_brut
+
+                arriere = arriere_brut if arriere_brut > 0 else derniere_arriere
+                if arriere_brut > 0:
+                    derniere_arriere = arriere_brut
+
+                with conduite_lock:
+                    avant_bloque = (0 < avant < CRITICAL_DISTANCE)
+                    arriere_bloque = (0 < arriere < CRITICAL_DISTANCE)
+                    if avant_bloque and mouvement_actuel in ("avancer", "droite", "gauche"):
+                        print("Obstacle détecté à l'avant ! Arrêt d'urgence.")
+                        arret(None)
+                    if arriere_bloque and mouvement_actuel in (
+                        "reculer", "reculer_a_droite", "reculer_a_gauche"
+                    ):
+                        print("Obstacle critique à l'arrière : arrêt du recul.")
+                        arret(None)
+                texte_lcd = f"Av:{avant:.0f}cm | Ar:{arriere:.0f}cm"
+
+                # 3. Inférence YOLO/TFLite à intervalle limité pour le Raspberry Pi.
+                maintenant = time.monotonic()
+                if maintenant >= prochaine_inference:
+                    with conduite_lock:
+                        generation_inference = commande_generation
+                    detections = detector.detect(cam.capture_array())
+                    action = politique_panneaux.choose_action(detections, maintenant)
+                    if action is not None:
+                        executer_action_panneau(action, maintenant, generation_inference)
+                    prochaine_inference = maintenant + INFERENCE_INTERVAL
+
+                # Les virages et arrêts temporisés ne bloquent pas la sécurité capteur.
+                with conduite_lock:
+                    if action_jusqua and maintenant >= action_jusqua:
+                        if mouvement_actuel in ("arret", "droite", "gauche") and not avant_bloque:
+                            avancer(None, annuler_ia=False)
+                        action_jusqua = 0.0
+
                 SmartCar.update_doc({
-                    "/doc/avancer": False,
-                    "/doc/reculer": False,
-                    "/doc/droite": False,
-                    "/doc/gauche": False,
-                    "/doc/led_droite": False,
-                    "/doc/led_gauche": False
+                    "/doc/distance_avant": avant,
+                    "/doc/distance_arriere": arriere,
+                    "/doc/lcd_texte": texte_lcd
                 })
-            # 3. Sécurité anti-collision automatique à l'arrière (avance autorisée)
-            if arriere_bloque and mouvement_actuel in ("reculer","reculer_a_droite","reculer_a_gauche"):
-                print("Obstacle critique à l'arrière : arrêt du recul (avance autorisée).")
-                arreter_voiture()
-                mouvement_actuel = "arret"
-                SmartCar.update_doc({
-                    "/doc/avancer": False,
-                    "/doc/reculer": False,
-                    "/doc/droite": False,
-                    "/doc/gauche": False
-                })
+                time.sleep(0.05)
 
-            # 3. Envoi des mesures au Cloud Aliot
-            SmartCar.update_doc({
-                "/doc/distance_avant": avant,
-                "/doc/distance_arriere": arriere,
-                "/doc/lcd_texte": texte_lcd
-            })
-
-            time.sleep(0.5)
-            
-        except KeyboardInterrupt:
-            motors.stop()
-            mouvement_actuel = "arret"
-            break
-        except Exception as e:
-            print(f"Erreur dans la boucle principale : {e}")
-            time.sleep(1)
+            except KeyboardInterrupt:
+                break
+            except Exception as error:
+                print(f"Erreur dans la boucle principale : {error}")
+                arret(None)
+                time.sleep(1)
+    finally:
+        motors.stop()
+        leds.all_off()
+        mouvement_actuel = "arret"
+        close = getattr(cam, "close", None)
+        if close is not None:
+            close()
 
 # --- LIAISON DES ÉVÉNEMENTS ---
 SmartCar.on_start(callback=start)
