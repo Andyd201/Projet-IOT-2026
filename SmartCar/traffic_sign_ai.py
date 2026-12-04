@@ -29,7 +29,12 @@ class TrafficSignDetector:
         shape = tuple(int(value) for value in self.input["shape"])
         if len(shape) != 4 or shape[0] != 1:
             raise ValueError(f"Entrée TFLite non supportée : {shape}")
-        self.input_height, self.input_width = shape[1], shape[2]
+        # Format NCHW (1, 3, H, W) produit par les exports LiteRT récents d'Ultralytics
+        self.nchw = shape[1] == 3 and shape[3] != 3
+        if self.nchw:
+            self.input_height, self.input_width = shape[2], shape[3]
+        else:
+            self.input_height, self.input_width = shape[1], shape[2]
 
     @staticmethod
     def _create_interpreter(model_path):
@@ -37,11 +42,15 @@ class TrafficSignDetector:
             from tflite_runtime.interpreter import Interpreter
         except ImportError:
             try:
-                from tensorflow.lite import Interpreter
-            except ImportError as error:
-                raise RuntimeError(
-                    "Installez tflite-runtime sur le Raspberry Pi pour utiliser l'IA."
-                ) from error
+                # Remplaçant de tflite-runtime, installable sur Python 3.12+
+                from ai_edge_litert.interpreter import Interpreter
+            except ImportError:
+                try:
+                    from tensorflow.lite import Interpreter
+                except ImportError as error:
+                    raise RuntimeError(
+                        "Installez ai-edge-litert sur le Raspberry Pi pour utiliser l'IA."
+                    ) from error
         return Interpreter(model_path=model_path, num_threads=2)
 
     @staticmethod
@@ -91,6 +100,8 @@ class TrafficSignDetector:
             image = image.astype(dtype) / 255.0
         else:
             image = self._quantize(image.astype(np.float32) / 255.0, self.input)
+        if self.nchw:
+            image = image.transpose(2, 0, 1)  # (H, W, 3) -> (3, H, W)
         return image[np.newaxis, ...], scale, pad_x, pad_y
 
     @staticmethod

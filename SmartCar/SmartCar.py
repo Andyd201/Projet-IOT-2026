@@ -15,7 +15,7 @@ except ImportError:
     from traffic_sign_ai import TrafficSignDetector, TrafficSignPolicy
 from utils import (
     forward as avancer_voiture,
-    reculer as reculer_voiture,
+    backward as reculer_voiture,
     stop as arreter_voiture,
     turn_right as tourner_voiture_droite,
     turn_left as tourner_voiture_gauche,
