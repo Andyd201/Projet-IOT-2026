@@ -7,7 +7,7 @@ except ImportError:
     from hardware import leds, motors, sensors
 from utils import (
     forward as avancer_voiture,
-    reculer as reculer_voiture,
+    backward as reculer_voiture,
     stop as arreter_voiture,
     turn_right as tourner_voiture_droite,
     turn_left as tourner_voiture_gauche,
@@ -240,6 +240,9 @@ SmartCar.on_action_recv(action_id="gauche", callback=gauche)
 SmartCar.on_action_recv(action_id="arret", callback=arret)
 SmartCar.on_action_recv(action_id="reculer_droite", callback=reculer_droite)
 SmartCar.on_action_recv(action_id="reculer_gauche", callback=reculer_gauche)
+# Action envoyée par le projet ALIVEcode : éteint les LEDs (sans update_doc pour éviter une boucle)
+SmartCar.on_action_recv(action_id="eteindre_led", callback=lambda data: leds.all_off())
+
 
 # Connexion de l'objet au serveur ALIVEcode
 SmartCar.run()

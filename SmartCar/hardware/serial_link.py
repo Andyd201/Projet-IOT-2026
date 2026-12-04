@@ -6,7 +6,7 @@ import serial
 class SerialLink:
     """Gère la connexion série unique avec l'Arduino."""
 
-    def __init__(self, port="COM4", baud_rate=9600, timeout=1, startup_delay=2):
+    def __init__(self, port="/dev/ttyACM0", baud_rate=9600, timeout=1, startup_delay=2):
         self.port = port
         self.baud_rate = baud_rate
         self.connection = None
