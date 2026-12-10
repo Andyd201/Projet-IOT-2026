@@ -219,6 +219,30 @@ def reculer_gauche(data, annuler_ia=True):
         return True
 
 
+def donut(data, annuler_ia=True):
+    global mouvement_actuel
+    with conduite_lock:
+        if annuler_ia:
+            annuler_action_ia()
+        if avant_bloque or arriere_bloque:
+            print("Obstacle détecté : impossible de lancer le donut.")
+            arret(data, annuler_ia=False)
+            return False
+        motors.right_forward()
+        motors.left_backward()
+        leds.all_off()
+        mouvement_actuel = "donut"
+        SmartCar.update_doc({
+            "/doc/avancer": False,
+            "/doc/reculer": False,
+            "/doc/droite": True,
+            "/doc/gauche": True,
+            "/doc/led_droite": False,
+            "/doc/led_gauche": False
+        })
+        return True
+
+
 def executer_action_panneau(action, maintenant, generation):
     global action_jusqua
     with conduite_lock:
@@ -245,7 +269,6 @@ def executer_action_panneau(action, maintenant, generation):
             return
 
         action_jusqua = maintenant + duree if reussie and duree else 0.0
-
 
 # --- BOUCLE PRINCIPALE (CAPTEURS & CLOUD) ---
 def start():
@@ -294,6 +317,9 @@ def start():
                         "reculer", "reculer_a_droite", "reculer_a_gauche"
                     ):
                         print("Obstacle critique à l'arrière : arrêt du recul.")
+                        arret(None)
+                    if (avant_bloque or arriere_bloque) and mouvement_actuel == "donut":
+                        print("Obstacle détecté pendant le donut : arrêt d'urgence.")
                         arret(None)
                 texte_lcd = f"Av:{avant:.0f}cm | Ar:{arriere:.0f}cm"
 
@@ -346,6 +372,7 @@ SmartCar.on_action_recv(action_id="gauche", callback=gauche)
 SmartCar.on_action_recv(action_id="arret", callback=arret)
 SmartCar.on_action_recv(action_id="reculer_droite", callback=reculer_droite)
 SmartCar.on_action_recv(action_id="reculer_gauche", callback=reculer_gauche)
+SmartCar.on_action_recv(action_id="donut", callback=donut)
 # Action envoyée par le projet ALIVEcode : éteint les LEDs (sans update_doc pour éviter une boucle)
 # SmartCar.on_action_recv(action_id="eteindre_led", callback=lambda data: leds.all_off())
 
