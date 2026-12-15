@@ -171,6 +171,53 @@ class DetectorPostProcessingTests(unittest.TestCase):
         np.testing.assert_allclose(restored, values, atol=1 / 255)
 
 
+class DecoupageTests(unittest.TestCase):
+    def test_grille_couvre_toute_l_image_avec_chevauchement(self):
+        tiles = TrafficSignDetector._tiles(2592, 1944, 2, 2, 0.25)
+        self.assertEqual(len(tiles), 4)
+        self.assertEqual(tiles[0][:2], (0, 0))
+        self.assertEqual(tiles[-1][2:], (2592, 1944))
+        self.assertGreater(tiles[0][2], tiles[1][0])  # les morceaux se chevauchent
+
+    def test_grille_3x3(self):
+        tiles = TrafficSignDetector._tiles(900, 600, 3, 3, 0.25)
+        self.assertEqual(len(tiles), 9)
+        self.assertEqual(tiles[-1][2:], (900, 600))
+
+    def test_boites_remises_dans_l_image_complete_et_doublons_supprimes(self):
+        detector = bare_detector()
+        frame = np.zeros((200, 400, 3), dtype=np.uint8)
+
+        def fake_detect(image):
+            height, width = image.shape[:2]
+            if (height, width) == (200, 400):  # image entière
+                return [det("stop", 0.5, (300, 120, 340, 160))]
+            # dans chaque morceau, le panneau (s'il y est) est trouvé avec plus de confiance
+            return [det("stop", 0.9, (300 - offset[0], 120 - offset[1], 340 - offset[0], 160 - offset[1]))
+                    for offset in [current[0]] if offset[0] <= 300 and offset[1] <= 120
+                    and 340 <= offset[0] + width and 160 <= offset[1] + height]
+
+        tiles = detector._tiles(400, 200, 2, 2, 0.25)
+        current = [None]
+        calls = iter([None] + tiles)
+
+        def detect(image):
+            tile = next(calls)
+            current[0] = tile if tile else (0, 0)
+            return fake_detect(image)
+
+        detector.detect = detect
+        result = detector.detect_tiled(frame)
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0].box, (300, 120, 340, 160))
+        self.assertEqual(result[0].confidence, 0.9)
+
+    def test_grille_1x1_image_entiere_seulement(self):
+        detector = bare_detector()
+        detector.detect = lambda image: [det("stop", 0.7)]
+        self.assertEqual(len(detector.detect_tiled(np.zeros((10, 10, 3)), grid=(1, 1))), 1)
+
+
 class LabelsForModelTests(unittest.TestCase):
     """Le cas du Pi : modèle COCO (1, 84, 2100) avec la liste des 4 panneaux."""
 

@@ -131,6 +131,11 @@ class PanneauxTests(SmartCarTestCase):
         self.motors.stop.assert_called()
         self.assertEqual(car.action_jusqua, 10.0 + car.STOP_DURATION)
 
+    def test_stop_voiture_deja_arretee_ne_redemarre_pas(self):
+        car.mouvement_actuel = "arret"
+        car.executer_action_panneau("stop", 10.0, car.commande_generation)
+        self.assertEqual(car.action_jusqua, 0.0)
+
     def test_panneau_droite_et_gauche(self):
         car.executer_action_panneau("right", 5.0, car.commande_generation)
         self.motors.turn_right.assert_called_once()
@@ -171,7 +176,7 @@ class StartLoopTests(SmartCarTestCase):
                 raise KeyboardInterrupt
 
         detector = mock.MagicMock()
-        detector.detect.return_value = []
+        detector.detect_tiled.return_value = []
         with mock.patch.object(car, "get_distances", fake_distances), \
                 mock.patch.object(car, "TrafficSignDetector", return_value=detector), \
                 mock.patch.object(car.time, "sleep"):
@@ -200,6 +205,58 @@ class StartLoopTests(SmartCarTestCase):
         self.assertEqual(self.motors.stop.call_count, 1)
 
 
+class BouclePanneauxTests(SmartCarTestCase):
+    def run_ia(self, detections_par_image):
+        images = iter(detections_par_image)
+        arreter = car.threading.Event()
+        detector = mock.MagicMock()
+
+        def detect_tiled(frame, grid):
+            self.grille = grid
+            try:
+                return next(images)
+            except StopIteration:
+                arreter.set()
+                return []
+
+        detector.detect_tiled.side_effect = detect_tiled
+        with mock.patch.object(car, "INFERENCE_INTERVAL", 0):
+            car.boucle_panneaux(detector, car.TrafficSignPolicy(), arreter)
+
+    def test_stop_detecte_arrete_la_voiture(self):
+        car.mouvement_actuel = "avancer"
+        from traffic_sign_ai import Detection
+        self.run_ia([[Detection("stop", 0.5, (0, 0, 10, 10))]])
+        self.motors.stop.assert_called()
+        self.assertEqual(self.grille, car.DECOUPAGE_IMAGE)
+
+    def test_erreur_ia_ne_plante_pas_le_thread(self):
+        arreter = car.threading.Event()
+        detector = mock.MagicMock()
+        appels = []
+
+        def detect_tiled(frame, grid):
+            appels.append(1)
+            if len(appels) == 1:
+                raise RuntimeError("caméra")
+            arreter.set()
+            return []
+
+        detector.detect_tiled.side_effect = detect_tiled
+        with mock.patch.object(arreter, "wait"), mock.patch.object(car, "INFERENCE_INTERVAL", 0):
+            car.boucle_panneaux(detector, car.TrafficSignPolicy(), arreter)
+        self.assertEqual(len(appels), 2)
+
+    def test_start_lance_et_arrete_le_thread_ia(self):
+        detector = mock.MagicMock()
+        detector.detect_tiled.return_value = []
+        with mock.patch.object(car, "TrafficSignDetector", return_value=detector), \
+                mock.patch.object(car, "get_distances", side_effect=KeyboardInterrupt):
+            car.start()
+        noms = [t.name for t in car.threading.enumerate()]
+        self.assertNotIn("panneaux", noms)
+
+
 class LiaisonCloudTests(unittest.TestCase):
     def test_toutes_les_actions_sont_branchees(self):
         attendues = MOUVEMENTS + ["arret", "allumer_led", "eteindre_led"]
@@ -221,7 +278,7 @@ class SeuilTests(unittest.TestCase):
 
     def test_detecteur_cree_avec_le_seuil(self):
         detector = mock.MagicMock()
-        detector.detect.return_value = []
+        detector.detect_tiled.return_value = []
         with mock.patch.object(car, "TrafficSignDetector", return_value=detector) as cls, \
                 mock.patch.object(car, "get_distances", side_effect=KeyboardInterrupt), \
                 mock.patch.object(car, "motors"), mock.patch.object(car, "leds"):

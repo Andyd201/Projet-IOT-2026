@@ -108,6 +108,41 @@ class TrafficSignDetector:
             return detections
         return self._nms(detections)
 
+    def detect_tiled(self, frame, grid=(2, 2), overlap=0.25):
+        """Détecte aussi les petits panneaux (loin ou sur le côté de l'image).
+
+        Le modèle réduit toute l'image à 320x320 pixels : un panneau à 60 cm
+        devient alors trop petit. On analyse donc l'image entière PLUS chaque
+        morceau d'une grille (ex. 2x2) : dans un morceau, le panneau est
+        environ 2 fois plus grand pour le modèle. Les résultats sont ensuite
+        regroupés et les doublons supprimés.
+        """
+        detections = list(self.detect(frame))
+        columns, rows = grid
+        if columns > 1 or rows > 1:
+            height, width = frame.shape[:2]
+            for x1, y1, x2, y2 in self._tiles(width, height, columns, rows, overlap):
+                for item in self.detect(frame[y1:y2, x1:x2]):
+                    bx1, by1, bx2, by2 = item.box
+                    detections.append(
+                        Detection(item.label, item.confidence,
+                                  (bx1 + x1, by1 + y1, bx2 + x1, by2 + y1))
+                    )
+        return self._nms(detections)
+
+    @staticmethod
+    def _tiles(width, height, columns, rows, overlap):
+        """Rectangles (x1, y1, x2, y2) d'une grille qui se chevauche un peu."""
+        tile_width = int(width / (columns - (columns - 1) * overlap))
+        tile_height = int(height / (rows - (rows - 1) * overlap))
+        tiles = []
+        for row in range(rows):
+            for column in range(columns):
+                x1 = 0 if columns == 1 else round(column * (width - tile_width) / (columns - 1))
+                y1 = 0 if rows == 1 else round(row * (height - tile_height) / (rows - 1))
+                tiles.append((x1, y1, min(width, x1 + tile_width), min(height, y1 + tile_height)))
+        return tiles
+
     def _prepare_input(self, frame):
         if frame is None or frame.ndim != 3:
             raise ValueError("La caméra n'a pas fourni une image couleur valide.")

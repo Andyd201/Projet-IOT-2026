@@ -5,7 +5,7 @@ Sur le Raspberry Pi :
 
 Montre le panneau à la caméra. Chaque ligne affiche les 3 objets les plus sûrs.
 La dernière image est enregistrée dans SmartCar/diagnostic_camera.jpg
-(et diagnostic_camera_couleurs_inversees.jpg) pour vérifier cadrage, sens et couleurs.
+pour vérifier le cadrage. Le temps d'analyse de chaque image est affiché.
 Ctrl+C pour quitter.
 """
 import os
@@ -19,6 +19,7 @@ from traffic_sign_ai import TrafficSignDetector, TrafficSignPolicy
 BASE_DIR = Path(__file__).resolve().parent
 MODELS_DIR = BASE_DIR / "models"
 CONFIANCE_MIN = 0.40  # même seuil que SmartCar.py
+DECOUPAGE_IMAGE = (2, 2)  # même découpage que SmartCar.py
 
 
 def choisir_modele():
@@ -28,8 +29,8 @@ def choisir_modele():
     return modele_panneaux if modele_panneaux.exists() else MODELS_DIR / "yolov8n.tflite"
 
 
-def top(detector, frame):
-    return ", ".join(f"{d.label} {d.confidence:.0%}" for d in detector.detect(frame)[:3]) or "rien"
+def top(detections):
+    return ", ".join(f"{d.label} {d.confidence:.0%}" for d in detections[:3]) or "rien"
 
 
 def main():
@@ -49,18 +50,17 @@ def main():
     try:
         while True:
             frame = cam.capture_array()
-            couleurs_inversees = frame[:, :, 2::-1].copy()
-            detections = [d for d in detector.detect(frame) if d.confidence >= CONFIANCE_MIN]
+            debut = time.monotonic()
+            toutes = detector.detect_tiled(frame, grid=DECOUPAGE_IMAGE)
+            duree = time.monotonic() - debut
+            detections = [d for d in toutes if d.confidence >= CONFIANCE_MIN]
             action = policy.choose_action(detections, time.monotonic())
 
             print(
-                f"image {frame.shape} | normal : {top(detector, frame)}"
-                f" | couleurs inversées : {top(detector, couleurs_inversees)}"
+                f"{duree:.2f} s | {top(toutes)}"
                 + (f"  -> ACTION : {action}" if action else "")
             )
             cv2.imwrite(str(BASE_DIR / "diagnostic_camera.jpg"), frame[:, :, :3])
-            cv2.imwrite(str(BASE_DIR / "diagnostic_camera_couleurs_inversees.jpg"),
-                        couleurs_inversees)
             time.sleep(0.5)
     except KeyboardInterrupt:
         pass

@@ -51,6 +51,9 @@ TURN_DURATION = 1.0
 STOP_DURATION = 3.0
 # Confiance minimale pour réagir à un panneau (le stop dessiné à la main donne ~50-60 %)
 CONFIANCE_MIN = 0.40
+# Découpage de l'image pour voir les panneaux loin ou sur le côté (colonnes, lignes).
+# (1, 1) = image entière seulement (rapide) ; (2, 2) = bon compromis ; (3, 3) = voit plus loin mais plus lent.
+DECOUPAGE_IMAGE = (2, 2)
 
 # Création de l'objet à partir du fichier de configuration
 SmartCar = AliotObj("SmartCar")
@@ -268,8 +271,10 @@ def executer_action_panneau(action, maintenant, generation):
 
         if action == "stop":
             print("Panneau STOP détecté : arrêt automatique.")
+            etait_en_mouvement = mouvement_actuel != "arret"
             reussie = arret(None, annuler_ia=False)
-            duree = STOP_DURATION
+            # Voiture déjà arrêtée : elle ne doit pas démarrer toute seule après le stop
+            duree = STOP_DURATION if etait_en_mouvement else 0.0
         elif action == "right":
             print("Panneau virage à droite détecté.")
             reussie = droite(None, annuler_ia=False)
@@ -287,12 +292,33 @@ def executer_action_panneau(action, maintenant, generation):
 
         action_jusqua = maintenant + duree if reussie and duree else 0.0
 
+def boucle_panneaux(detector, politique_panneaux, arreter):
+    """Reconnaissance des panneaux dans son propre thread.
+
+    L'analyse d'une image découpée peut prendre plus d'une seconde sur le Pi :
+    la faire ici évite de bloquer la boucle des capteurs (arrêt d'urgence).
+    """
+    while not arreter.is_set():
+        debut = time.monotonic()
+        try:
+            with conduite_lock:
+                generation_inference = commande_generation
+            detections = detector.detect_tiled(cam.capture_array(), grid=DECOUPAGE_IMAGE)
+            maintenant = time.monotonic()
+            action = politique_panneaux.choose_action(detections, maintenant)
+            if action is not None:
+                executer_action_panneau(action, maintenant, generation_inference)
+        except Exception as error:
+            print(f"Erreur dans la reconnaissance des panneaux : {error}")
+            arreter.wait(1)
+        arreter.wait(max(0.0, INFERENCE_INTERVAL - (time.monotonic() - debut)))
+
+
 # --- BOUCLE PRINCIPALE (CAPTEURS & CLOUD) ---
 def start():
     global avant_bloque, arriere_bloque, mouvement_actuel, action_jusqua
     derniere_avant = 0
     derniere_arriere = 0
-    prochaine_inference = 0.0
     with conduite_lock:
         action_jusqua = 0.0
 
@@ -311,6 +337,15 @@ def start():
         raise RuntimeError(f"Impossible de démarrer la reconnaissance des panneaux : {error}") from error
 
     print("SmartCar connectée au cloud et reconnaissance des panneaux active !")
+
+    arreter_ia = threading.Event()
+    thread_ia = threading.Thread(
+        target=boucle_panneaux,
+        args=(detector, politique_panneaux, arreter_ia),
+        name="panneaux",
+        daemon=True,
+    )
+    thread_ia.start()
 
     try:
         while True:
@@ -343,16 +378,8 @@ def start():
                         arret(None)
                 texte_lcd = f"Av:{avant:.0f}cm | Ar:{arriere:.0f}cm"
 
-                # 3. Inférence YOLO/TFLite à intervalle limité pour le Raspberry Pi.
+                # 3. Les panneaux sont analysés dans le thread "panneaux" (boucle_panneaux).
                 maintenant = time.monotonic()
-                if maintenant >= prochaine_inference:
-                    with conduite_lock:
-                        generation_inference = commande_generation
-                    detections = detector.detect(cam.capture_array())
-                    action = politique_panneaux.choose_action(detections, maintenant)
-                    if action is not None:
-                        executer_action_panneau(action, maintenant, generation_inference)
-                    prochaine_inference = maintenant + INFERENCE_INTERVAL
 
                 # Les virages et arrêts temporisés ne bloquent pas la sécurité capteur.
                 with conduite_lock:
@@ -375,6 +402,8 @@ def start():
                 arret(None)
                 time.sleep(1)
     finally:
+        arreter_ia.set()
+        thread_ia.join(timeout=5)
         motors.stop()
         leds.all_off()
         mouvement_actuel = "arret"
