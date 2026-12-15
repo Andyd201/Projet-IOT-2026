@@ -258,12 +258,16 @@ class TrafficSignPolicy:
         self._last_action_at = {}
 
     def choose_action(self, detections, now):
-        if not detections:
-            self._candidate = None
-            self._count = 0
-            return None
-
-        action = self.ACTIONS.get(self._normalize(detections[0].label))
+        # On ignore les objets qui ne sont pas des panneaux (ex. : la personne qui
+        # tient le panneau devant la caméra est souvent détectée avec plus de confiance).
+        action = next(
+            (
+                self.ACTIONS[label]
+                for label in (self._normalize(item.label) for item in detections)
+                if label in self.ACTIONS
+            ),
+            None,
+        )
         if action is None:
             self._candidate = None
             self._count = 0

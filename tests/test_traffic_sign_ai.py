@@ -52,6 +52,17 @@ class PolicyTests(unittest.TestCase):
         detections = [det("stop", 0.95), det("turn left", 0.6)]
         self.assertEqual(policy.choose_action(detections, 0.0), "stop")
 
+    def test_ignore_la_personne_qui_tient_le_panneau(self):
+        policy = TrafficSignPolicy()
+        detections = [det("person", 0.92), det("stop", 0.61)]
+        self.assertEqual(policy.choose_action(detections, 0.0), "stop")
+
+    def test_objets_sans_panneau_remettent_le_compteur(self):
+        policy = TrafficSignPolicy(confirmations=2)
+        policy.choose_action([det("turn left")], 0.0)
+        policy.choose_action([det("person"), det("car")], 0.1)
+        self.assertIsNone(policy.choose_action([det("turn left")], 0.2))
+
     def test_normalisation_des_noms(self):
         cas = {"Arrêt": "stop", "Turn_Right": "right", "virage-gauche": "left",
                "  Tout Droit ": "forward", "Panneau_Stop": "stop"}
