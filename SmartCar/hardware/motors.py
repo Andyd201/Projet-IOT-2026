@@ -23,10 +23,13 @@ class Motors:
         self._send_commands("G_OFF", "D_OFF")
 
     def turn_right(self):
-        self._send_commands("G_ON", "D_OFF")
+        # Les deux moteurs s'aident : la roue gauche avance, la droite recule
+        # -> la voiture pivote sur place vers la droite (comme la télécommande IR)
+        self._send_commands("G_ON", "D_REV")
 
     def turn_left(self):
-        self._send_commands("G_OFF", "D_ON")
+        # La roue gauche recule, la droite avance -> pivote sur place vers la gauche
+        self._send_commands("G_REV", "D_ON")
 
     def backward_turn_right(self):
         self._send_commands("G_REV", "D_OFF")

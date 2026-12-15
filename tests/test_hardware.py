@@ -39,8 +39,8 @@ class MotorsTests(unittest.TestCase):
         "forward": ["G_ON", "D_ON"],
         "backward": ["G_REV", "D_REV"],
         "stop": ["G_OFF", "D_OFF"],
-        "turn_right": ["G_ON", "D_OFF"],
-        "turn_left": ["G_OFF", "D_ON"],
+        "turn_right": ["G_ON", "D_REV"],  # les deux moteurs s'aident
+        "turn_left": ["G_REV", "D_ON"],
         "backward_turn_right": ["G_REV", "D_OFF"],
         "backward_turn_left": ["G_OFF", "D_REV"],
         "left_forward": ["G_ON"],
