@@ -1,12 +1,16 @@
+import os
 import time
 
 import serial
+
+# COM4 sur Windows, /dev/ttyACM0 sur le Raspberry Pi (vérifier avec : ls /dev/ttyACM*)
+DEFAULT_PORT = "COM4" if os.name == "nt" else "/dev/ttyACM0"
 
 
 class SerialLink:
     """Gère la connexion série unique avec l'Arduino."""
 
-    def __init__(self, port="/dev/ttyACM0", baud_rate=9600, timeout=1, startup_delay=2):
+    def __init__(self, port=DEFAULT_PORT, baud_rate=9600, timeout=1, startup_delay=2):
         self.port = port
         self.baud_rate = baud_rate
         self.connection = None

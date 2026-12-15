@@ -373,9 +373,15 @@ SmartCar.on_action_recv(action_id="arret", callback=arret)
 SmartCar.on_action_recv(action_id="reculer_droite", callback=reculer_droite)
 SmartCar.on_action_recv(action_id="reculer_gauche", callback=reculer_gauche)
 SmartCar.on_action_recv(action_id="donut", callback=donut)
-# Action envoyée par le projet ALIVEcode : éteint les LEDs (sans update_doc pour éviter une boucle)
-# SmartCar.on_action_recv(action_id="eteindre_led", callback=lambda data: leds.all_off())
 
+# Les LED sont gérées par l'Arduino (clignotant quand la voiture tourne).
+# L'interface ALIVEcode envoie quand même ces actions : on les accepte sans rien faire
+# pour éviter l'erreur "protocol ... is not implemented".
+def ignorer_action(data):
+    pass
+
+SmartCar.on_action_recv(action_id="allumer_led", callback=ignorer_action)
+SmartCar.on_action_recv(action_id="eteindre_led", callback=ignorer_action)
 
 # Connexion de l'objet au serveur ALIVEcode
 SmartCar.run()
