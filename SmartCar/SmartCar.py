@@ -1,4 +1,5 @@
 # Documentation: https://alivecode.ca/docs/aliot
+import atexit
 import os
 from pathlib import Path
 import threading
@@ -47,6 +48,8 @@ def choisir_modele():
 MODEL_PATH = choisir_modele()
 LABELS_PATH = Path(os.getenv("TRAFFIC_SIGN_LABELS", MODELS_DIR / "traffic_signs.txt"))
 INFERENCE_INTERVAL = 0.25
+# ALIVEcode coupe la connexion au-delà de ~20 messages/seconde : on envoie les distances 2 fois par seconde
+ENVOI_CLOUD_INTERVAL = 0.5
 TURN_DURATION = 1.0
 STOP_DURATION = 3.0
 # Confiance minimale pour réagir à un panneau (le stop dessiné à la main donne ~50-60 %)
@@ -66,6 +69,9 @@ mouvement_actuel = "arret"
 action_jusqua = 0.0
 commande_generation = 0
 conduite_lock = threading.RLock()
+camera_lock = threading.Lock()
+# Empêche de lancer 2 boucles quand ALIVEcode se reconnecte (il rappelle start())
+boucle_active = threading.Lock()
 
 
 def annuler_action_ia():
@@ -303,22 +309,36 @@ def boucle_panneaux(detector, politique_panneaux, arreter):
         try:
             with conduite_lock:
                 generation_inference = commande_generation
-            detections = detector.detect_tiled(cam.capture_array(), grid=DECOUPAGE_IMAGE)
+            with camera_lock:
+                image = cam.capture_array()
+            detections = detector.detect_tiled(image, grid=DECOUPAGE_IMAGE)
             maintenant = time.monotonic()
             action = politique_panneaux.choose_action(detections, maintenant)
             if action is not None:
                 executer_action_panneau(action, maintenant, generation_inference)
         except Exception as error:
-            print(f"Erreur dans la reconnaissance des panneaux : {error}")
+            print(f"Erreur dans la reconnaissance des panneaux : {type(error).__name__} {error}")
             arreter.wait(1)
         arreter.wait(max(0.0, INFERENCE_INTERVAL - (time.monotonic() - debut)))
 
 
 # --- BOUCLE PRINCIPALE (CAPTEURS & CLOUD) ---
 def start():
+    """Appelé par ALIVEcode à chaque connexion (et reconnexion)."""
+    if not boucle_active.acquire(blocking=False):
+        print("Reconnexion à ALIVEcode : la boucle de la voiture tourne déjà.")
+        return
+    try:
+        boucle_voiture()
+    finally:
+        boucle_active.release()
+
+
+def boucle_voiture():
     global avant_bloque, arriere_bloque, mouvement_actuel, action_jusqua
     derniere_avant = 0
     derniere_arriere = 0
+    prochain_envoi_cloud = 0.0
     with conduite_lock:
         action_jusqua = 0.0
 
@@ -388,11 +408,15 @@ def start():
                             avancer(None, annuler_ia=False)
                         action_jusqua = 0.0
 
-                SmartCar.update_doc({
-                    "/doc/distance_avant": avant,
-                    "/doc/distance_arriere": arriere,
-                    "/doc/lcd_texte": texte_lcd
-                })
+                # Les capteurs sont vérifiés toutes les 0,05 s, mais envoyés au cloud
+                # seulement toutes les ENVOI_CLOUD_INTERVAL secondes (limite ALIVEcode).
+                if maintenant >= prochain_envoi_cloud:
+                    SmartCar.update_doc({
+                        "/doc/distance_avant": avant,
+                        "/doc/distance_arriere": arriere,
+                        "/doc/lcd_texte": texte_lcd
+                    })
+                    prochain_envoi_cloud = maintenant + ENVOI_CLOUD_INTERVAL
                 time.sleep(0.05)
 
             except KeyboardInterrupt:
@@ -407,9 +431,17 @@ def start():
         motors.stop()
         leds.all_off()
         mouvement_actuel = "arret"
-        close = getattr(cam, "close", None)
-        if close is not None:
-            close()
+        # La caméra reste ouverte : start() peut être rappelé après une reconnexion.
+        # Elle est fermée à la fin du programme (atexit plus bas).
+
+
+def fermer_camera():
+    close = getattr(cam, "close", None)
+    if close is not None:
+        close()
+
+
+atexit.register(fermer_camera)
 
 # --- LIAISON DES ÉVÉNEMENTS ---
 SmartCar.on_start(callback=start)

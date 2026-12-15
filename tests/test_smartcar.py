@@ -257,6 +257,56 @@ class BouclePanneauxTests(SmartCarTestCase):
         self.assertNotIn("panneaux", noms)
 
 
+class ReconnexionEtLimiteCloudTests(SmartCarTestCase):
+    def test_start_rappele_pendant_que_la_boucle_tourne(self):
+        car.boucle_active.acquire()
+        try:
+            with mock.patch.object(car, "boucle_voiture") as boucle:
+                car.start()
+            boucle.assert_not_called()
+        finally:
+            car.boucle_active.release()
+
+    def test_start_possible_apres_la_fin_de_la_boucle(self):
+        with mock.patch.object(car, "boucle_voiture") as boucle:
+            car.start()
+            car.start()
+        self.assertEqual(boucle.call_count, 2)
+
+    def test_distances_envoyees_au_maximum_2_fois_par_seconde(self):
+        horloge = [100.0]
+        lectures = iter([(80.0, 80.0)] * 40)  # 40 tours de boucle = 2 s
+
+        def fake_distances():
+            horloge[0] += 0.05
+            try:
+                return next(lectures)
+            except StopIteration:
+                raise KeyboardInterrupt
+
+        detector = mock.MagicMock()
+        detector.detect_tiled.return_value = []
+        with mock.patch.object(car, "get_distances", fake_distances), \
+                mock.patch.object(car, "TrafficSignDetector", return_value=detector), \
+                mock.patch.object(car, "boucle_panneaux"), \
+                mock.patch.object(car.time, "sleep"), \
+                mock.patch.object(car.time, "monotonic", lambda: horloge[0]):
+            car.start()
+        envois = [c for c in car.SmartCar.update_doc.call_args_list
+                  if "/doc/distance_avant" in c.args[0]]
+        self.assertLessEqual(len(envois), 5)
+        self.assertGreaterEqual(len(envois), 3)
+
+    def test_camera_pas_fermee_a_la_fin_de_start(self):
+        detector = mock.MagicMock()
+        detector.detect_tiled.return_value = []
+        with mock.patch.object(car, "TrafficSignDetector", return_value=detector), \
+                mock.patch.object(car, "get_distances", side_effect=KeyboardInterrupt), \
+                mock.patch.object(car, "cam") as cam:
+            car.start()
+        cam.close.assert_not_called()
+
+
 class LiaisonCloudTests(unittest.TestCase):
     def test_toutes_les_actions_sont_branchees(self):
         attendues = MOUVEMENTS + ["arret", "allumer_led", "eteindre_led"]
