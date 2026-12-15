@@ -49,6 +49,8 @@ LABELS_PATH = Path(os.getenv("TRAFFIC_SIGN_LABELS", MODELS_DIR / "traffic_signs.
 INFERENCE_INTERVAL = 0.25
 TURN_DURATION = 1.0
 STOP_DURATION = 3.0
+# Confiance minimale pour réagir à un panneau (le stop dessiné à la main donne ~50-60 %)
+CONFIANCE_MIN = 0.40
 
 # Création de l'objet à partir du fichier de configuration
 SmartCar = AliotObj("SmartCar")
@@ -296,7 +298,8 @@ def start():
 
     try:
         detector = TrafficSignDetector(
-            MODEL_PATH, LABELS_PATH, fallback_labels_path=COCO_LABELS_PATH
+            MODEL_PATH, LABELS_PATH, confidence=CONFIANCE_MIN,
+            fallback_labels_path=COCO_LABELS_PATH
         )
         politique_panneaux = TrafficSignPolicy()
     except (OSError, RuntimeError, ValueError) as error:

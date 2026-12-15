@@ -18,6 +18,7 @@ from traffic_sign_ai import TrafficSignDetector, TrafficSignPolicy
 
 BASE_DIR = Path(__file__).resolve().parent
 MODELS_DIR = BASE_DIR / "models"
+CONFIANCE_MIN = 0.40  # même seuil que SmartCar.py
 
 
 def choisir_modele():
@@ -37,7 +38,7 @@ def main():
     model = choisir_modele()
     labels = Path(os.getenv("TRAFFIC_SIGN_LABELS", MODELS_DIR / "traffic_signs.txt"))
     print(f"Modèle : {model.name}")
-    # Seuil bas pour voir aussi les détections faibles (la voiture utilise 55 %)
+    # Seuil bas pour voir aussi les détections faibles (la voiture utilise CONFIANCE_MIN)
     detector = TrafficSignDetector(
         model, labels, confidence=0.15, fallback_labels_path=MODELS_DIR / "coco_labels.txt"
     )
@@ -49,7 +50,7 @@ def main():
         while True:
             frame = cam.capture_array()
             couleurs_inversees = frame[:, :, 2::-1].copy()
-            detections = [d for d in detector.detect(frame) if d.confidence >= 0.55]
+            detections = [d for d in detector.detect(frame) if d.confidence >= CONFIANCE_MIN]
             action = policy.choose_action(detections, time.monotonic())
 
             print(

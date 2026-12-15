@@ -215,6 +215,20 @@ class LiaisonCloudTests(unittest.TestCase):
         car.SmartCar.update_doc.assert_not_called()
 
 
+class SeuilTests(unittest.TestCase):
+    def test_stop_dessine_a_50_pourcent_accepte(self):
+        self.assertLessEqual(car.CONFIANCE_MIN, 0.48)
+
+    def test_detecteur_cree_avec_le_seuil(self):
+        detector = mock.MagicMock()
+        detector.detect.return_value = []
+        with mock.patch.object(car, "TrafficSignDetector", return_value=detector) as cls, \
+                mock.patch.object(car, "get_distances", side_effect=KeyboardInterrupt), \
+                mock.patch.object(car, "motors"), mock.patch.object(car, "leds"):
+            car.start()
+        self.assertEqual(cls.call_args.kwargs["confidence"], car.CONFIANCE_MIN)
+
+
 class ChoixModeleTests(unittest.TestCase):
     def test_variable_d_environnement_prioritaire(self):
         with mock.patch.dict(car.os.environ, {"TRAFFIC_SIGN_MODEL": "/tmp/x.tflite"}):
