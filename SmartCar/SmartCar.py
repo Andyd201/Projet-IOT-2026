@@ -29,8 +29,23 @@ cam = Camera()
 get_distances = sensors.get_distances
 
 BASE_DIR = Path(__file__).resolve().parent
-MODEL_PATH = Path(os.getenv("TRAFFIC_SIGN_MODEL", BASE_DIR / "models" / "traffic_signs.tflite"))
-LABELS_PATH = Path(os.getenv("TRAFFIC_SIGN_LABELS", BASE_DIR / "models" / "traffic_signs.txt"))
+MODELS_DIR = BASE_DIR / "models"
+COCO_LABELS_PATH = MODELS_DIR / "coco_labels.txt"
+
+
+def choisir_modele():
+    """Modèle des panneaux s'il existe, sinon le modèle COCO (reconnaît seulement le stop)."""
+    if os.getenv("TRAFFIC_SIGN_MODEL"):
+        return Path(os.environ["TRAFFIC_SIGN_MODEL"])
+    modele_panneaux = MODELS_DIR / "traffic_signs.tflite"
+    if modele_panneaux.exists():
+        return modele_panneaux
+    print("traffic_signs.tflite introuvable : utilisation de yolov8n.tflite (panneau stop seulement).")
+    return MODELS_DIR / "yolov8n.tflite"
+
+
+MODEL_PATH = choisir_modele()
+LABELS_PATH = Path(os.getenv("TRAFFIC_SIGN_LABELS", MODELS_DIR / "traffic_signs.txt"))
 INFERENCE_INTERVAL = 0.25
 TURN_DURATION = 1.0
 STOP_DURATION = 3.0
@@ -280,7 +295,9 @@ def start():
         action_jusqua = 0.0
 
     try:
-        detector = TrafficSignDetector(MODEL_PATH, LABELS_PATH)
+        detector = TrafficSignDetector(
+            MODEL_PATH, LABELS_PATH, fallback_labels_path=COCO_LABELS_PATH
+        )
         politique_panneaux = TrafficSignPolicy()
     except (OSError, RuntimeError, ValueError) as error:
         motors.stop()

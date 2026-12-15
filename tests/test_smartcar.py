@@ -215,5 +215,21 @@ class LiaisonCloudTests(unittest.TestCase):
         car.SmartCar.update_doc.assert_not_called()
 
 
+class ChoixModeleTests(unittest.TestCase):
+    def test_variable_d_environnement_prioritaire(self):
+        with mock.patch.dict(car.os.environ, {"TRAFFIC_SIGN_MODEL": "/tmp/x.tflite"}):
+            self.assertEqual(str(car.choisir_modele()).replace("\\", "/"), "/tmp/x.tflite")
+
+    def test_sans_modele_de_panneaux_utilise_yolov8n(self):
+        with mock.patch.dict(car.os.environ, {}, clear=True), \
+                mock.patch.object(car.Path, "exists", return_value=False):
+            self.assertEqual(car.choisir_modele().name, "yolov8n.tflite")
+
+    def test_modele_de_panneaux_si_present(self):
+        with mock.patch.dict(car.os.environ, {}, clear=True), \
+                mock.patch.object(car.Path, "exists", return_value=True):
+            self.assertEqual(car.choisir_modele().name, "traffic_signs.tflite")
+
+
 if __name__ == "__main__":
     unittest.main()

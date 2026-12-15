@@ -17,7 +17,8 @@ class Detection:
 class TrafficSignDetector:
     """Exécute un modèle YOLO TFLite exporté sans dépendre d'Ultralytics."""
 
-    def __init__(self, model_path, labels_path, confidence=0.55, iou_threshold=0.45):
+    def __init__(self, model_path, labels_path, confidence=0.55, iou_threshold=0.45,
+                 fallback_labels_path=None):
         self.labels = self._read_labels(labels_path)
         self.confidence = confidence
         self.iou_threshold = iou_threshold
@@ -35,6 +36,35 @@ class TrafficSignDetector:
             self.input_height, self.input_width = shape[2], shape[3]
         else:
             self.input_height, self.input_width = shape[1], shape[2]
+
+        self.labels = self._labels_for_model(self.labels, fallback_labels_path)
+
+    def _labels_for_model(self, labels, fallback_labels_path=None):
+        """Vérifie que le nombre de classes du modèle correspond au fichier de noms.
+
+        Si ce n'est pas le cas (ex. : modèle COCO à 80 classes avec la liste des
+        4 panneaux), on essaie le fichier de secours au lieu de planter à chaque image.
+        """
+        shape = tuple(int(value) for value in self.outputs[0]["shape"])
+        if len(shape) != 3 or shape[-1] == 6:
+            return labels  # sortie déjà filtrée (NMS) ou format inconnu : on ne peut pas vérifier
+        if 4 + len(labels) in shape[1:]:
+            return labels
+
+        if fallback_labels_path is not None and Path(fallback_labels_path).exists():
+            fallback = self._read_labels(fallback_labels_path)
+            if 4 + len(fallback) in shape[1:]:
+                print(
+                    f"Le modèle a {len(fallback)} classes : utilisation de "
+                    f"{Path(fallback_labels_path).name} au lieu de la liste des panneaux."
+                )
+                return fallback
+
+        classes = min(shape[1:]) - 4  # (1, 4 + classes, boîtes) ou (1, boîtes, 4 + classes)
+        raise ValueError(
+            f"Le modèle a {classes} classes mais le fichier de noms en contient "
+            f"{len(labels)}. Vérifiez TRAFFIC_SIGN_MODEL et TRAFFIC_SIGN_LABELS."
+        )
 
     @staticmethod
     def _create_interpreter(model_path):

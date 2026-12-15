@@ -160,5 +160,42 @@ class DetectorPostProcessingTests(unittest.TestCase):
         np.testing.assert_allclose(restored, values, atol=1 / 255)
 
 
+class LabelsForModelTests(unittest.TestCase):
+    """Le cas du Pi : modèle COCO (1, 84, 2100) avec la liste des 4 panneaux."""
+
+    PANNEAUX = ["stop", "turn_right", "turn_left", "go_straight"]
+    COCO = _stubs.SMARTCAR_DIR / "models" / "coco_labels.txt"
+
+    def detector(self, output_shape):
+        detector = bare_detector()
+        detector.outputs = [{"shape": output_shape}]
+        return detector
+
+    def test_liste_correcte_gardee(self):
+        detector = self.detector((1, 8, 2100))
+        self.assertEqual(detector._labels_for_model(self.PANNEAUX, self.COCO), self.PANNEAUX)
+
+    def test_modele_coco_bascule_sur_les_noms_coco(self):
+        for shape in ((1, 84, 2100), (1, 2100, 84)):
+            with self.subTest(shape=shape):
+                labels = self.detector(shape)._labels_for_model(self.PANNEAUX, self.COCO)
+                self.assertEqual(len(labels), 80)
+                self.assertIn("stop", labels)
+
+    def test_erreur_claire_sans_fichier_de_secours(self):
+        with self.assertRaises(ValueError) as error:
+            self.detector((1, 84, 2100))._labels_for_model(self.PANNEAUX, None)
+        self.assertIn("80 classes", str(error.exception))
+
+    def test_sortie_nms_non_verifiee(self):
+        detector = self.detector((1, 300, 6))
+        self.assertEqual(detector._labels_for_model(self.PANNEAUX, None), self.PANNEAUX)
+
+    def test_coco_contient_le_stop_reconnu_par_la_politique(self):
+        labels = TrafficSignDetector._read_labels(self.COCO)
+        policy = TrafficSignPolicy()
+        self.assertEqual(policy.choose_action([det(labels[11])], 0.0), "stop")
+
+
 if __name__ == "__main__":
     unittest.main()
